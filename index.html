@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cyber Terminal Stream</title>
     <style>
-        /* 引入等宽字体，更有代码感 */
         @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&family=Share+Tech+Mono&display=swap');
 
         :root {
@@ -32,7 +31,6 @@
             flex-direction: column;
         }
 
-        /* CRT 扫描线特效层 */
         .scanlines {
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
@@ -49,7 +47,6 @@
             opacity: 0.6;
         }
         
-        /* 屏幕微弱闪烁 */
         .flicker-overlay {
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
@@ -66,33 +63,29 @@
             100% { opacity: 0.01; }
         }
 
-        /* 主容器：采用底部对齐 */
         #terminal-container {
             flex: 1;
             padding: 40px;
             display: flex;
             flex-direction: column;
-            justify-content: flex-end; /* 内容从底部开始堆叠 */
+            justify-content: flex-end;
             overflow: hidden;
             position: relative;
             z-index: 10;
         }
 
-        /* 历史记录区 */
         #output-log {
             width: 100%;
             display: flex;
             flex-direction: column;
             gap: 8px;
-            /* 允许溢出滚动，隐藏滚动条 */
-            overflow-y: auto; 
+            overflow-y: auto;
             max-height: 90vh;
             padding-bottom: 20px;
-            scrollbar-width: none; /* Firefox */
+            scrollbar-width: none;
         }
         #output-log::-webkit-scrollbar { display: none; }
 
-        /* 单行文字样式 */
         .line {
             font-size: 24px;
             line-height: 1.4;
@@ -120,7 +113,6 @@
             color: #fff;
         }
 
-        /* 正在输入的行 */
         #active-line-container {
             margin-top: 10px;
             border-top: 1px dashed #333;
@@ -145,13 +137,11 @@
             text-shadow: 0 0 8px rgba(0, 255, 0, 0.6);
         }
 
-        /* 故障乱码解码动画 */
         .decoding {
             color: var(--term-green) !important;
             font-family: 'Courier New', monospace;
         }
 
-        /* 故障 Glitch 特效 CSS 类 */
         .glitch-effect {
             position: relative;
             color: white;
@@ -181,7 +171,6 @@
             animation: glitch-anim-2 3s infinite linear alternate-reverse;
         }
 
-        /* 控制栏 (鼠标悬停显示) */
         #controls {
             position: fixed;
             top: 10px;
@@ -206,7 +195,6 @@
         button:hover { background: var(--term-dim); }
         button.recording { background: var(--glitch-red); color: #fff; border-color: var(--glitch-red); }
 
-        /* 动画关键帧 */
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 0.9; transform: translateY(0); } }
         @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 
@@ -239,24 +227,19 @@
 </head>
 <body>
 
-    <!-- 视觉特效层 -->
     <div class="scanlines"></div>
     <div class="flicker-overlay"></div>
 
-    <!-- 控制面板 -->
     <div id="controls">
         <button id="mic-btn">INITIALIZE AUDIO</button>
         <button id="clear-btn">CLS</button>
     </div>
 
-    <!-- 主终端区域 -->
     <div id="terminal-container">
-        <!-- 历史日志 -->
         <div id="output-log">
             <div class="line"><span class="prefix">SYS >></span> <span class="content">TERMINAL READY. WAITING FOR VOICE DATA STREAM...</span></div>
         </div>
 
-        <!-- 实时输入行 -->
         <div id="active-line-container">
             <span class="line"><span class="prefix">INPUT >></span></span>
             <span id="interim-text"></span>
@@ -272,16 +255,15 @@
 
         let recognition;
         let isRecording = false;
-        
-        // 乱码字符集
+
         const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*()_+{}|:<>?";
 
-        // 1. 初始化语音识别
         if ('webkitSpeechRecognition' in window) {
             recognition = new webkitSpeechRecognition();
             recognition.continuous = true;
             recognition.interimResults = true;
             recognition.lang = 'zh-CN';
+            recognition.maxAlternatives = 1;
 
             recognition.onstart = () => {
                 isRecording = true;
@@ -295,8 +277,6 @@
                 micBtn.textContent = "INITIALIZE AUDIO";
                 micBtn.classList.remove('recording');
                 appendLog("SYSTEM", "LINK_SEVERED");
-                // 自动重连（可选，适合直播）
-                // recognition.start();
             };
 
             recognition.onresult = (event) => {
@@ -311,25 +291,60 @@
                     }
                 }
 
-                // 实时显示临时结果 (无动画，求快)
+                // 实时显示中间结果
                 interimSpan.textContent = interim;
 
-                // 如果有最终结果，上屏并执行动画
                 if (final) {
-                    interimSpan.textContent = ""; // 清空输入行
-                    processFinalText(final);
+                    interimSpan.textContent = "";
+                    handleFinalText(final);
                 }
             };
+        } else {
+            appendLog("SYSTEM", "ERROR: THIS BROWSER DOES NOT SUPPORT webkitSpeechRecognition");
         }
 
-        // 2. 处理最终文字（核心特效逻辑）
+        // 对当前这一段 final 文本做多分句并输出
+        function handleFinalText(newText) {
+            newText = newText.trim();
+            if (!newText) return;
+
+            const strongDelimiters = /[。！？!?…]/;
+            const weakDelimiters = /[，,]/;
+
+            const sentences = [];
+            let buffer = "";
+
+            for (let ch of newText) {
+                buffer += ch;
+
+                if (strongDelimiters.test(ch)) {
+                    sentences.push(buffer.trim());
+                    buffer = "";
+                } else if (weakDelimiters.test(ch) && buffer.length >= 10) {
+                    // 句子长度稍微长一点时，逗号也拆一行
+                    sentences.push(buffer.trim());
+                    buffer = "";
+                }
+            }
+
+            // 剩余的部分也输出成一句
+            if (buffer.trim()) {
+                sentences.push(buffer.trim());
+            }
+
+            sentences.forEach(sentence => {
+                if (sentence) {
+                    processFinalText(sentence);
+                }
+            });
+        }
+
         function processFinalText(text) {
             const lineDiv = document.createElement('div');
             lineDiv.className = 'line';
             
-            const time = new Date().toLocaleTimeString('en-US', {hour12:false});
+            const time = new Date().toLocaleTimeString('en-US', { hour12: false });
             
-            // 结构：时间戳 + 前缀 + 内容容器
             lineDiv.innerHTML = `
                 <span class="timestamp">[${time}]</span>
                 <span class="prefix">USR >></span>
@@ -341,53 +356,43 @@
 
             const contentSpan = lineDiv.querySelector('.content');
             
-            // 执行解码动画（乱码变正常字）
             scrambleEffect(contentSpan, text, () => {
-                // 动画结束后的回调：赋予 Glitch 样式
                 contentSpan.classList.remove('decoding');
                 contentSpan.classList.add('final');
-                
-                // 稍微给一点 RGB 分离的 Glitch 效果，不需要太夸张
-                contentSpan.setAttribute('data-text', text); // 这里的 data-text 用于 CSS 伪元素动画
+                contentSpan.setAttribute('data-text', text);
                 contentSpan.classList.add('glitch-effect');
                 
-                // 1秒后移除 glitch 动画，变成静止文字，节省性能
                 setTimeout(() => {
                     contentSpan.classList.remove('glitch-effect');
                 }, 800);
             });
             
-            // 限制历史记录数量，防止无限增长
-            if (outputLog.children.length > 50) {
+            if (outputLog.children.length > 200) {
                 outputLog.removeChild(outputLog.firstChild);
             }
         }
 
-        // 3. 解码乱码特效函数
         function scrambleEffect(element, finalString, callback) {
             let iteration = 0;
-            const maxIterations = 10; // 迭代次数，越小越快
-            const intervalDuration = 30; // 每次变幻间隔 ms
+            const maxIterations = 5;
+            const intervalDuration = 20;
 
             const interval = setInterval(() => {
                 element.innerText = finalString
                     .split("")
                     .map((letter, index) => {
-                        // 前面的字逐渐固定，后面的字还在乱码
                         if (index < iteration) {
                             return finalString[index];
                         }
-                        // 随机乱码
                         return chars[Math.floor(Math.random() * chars.length)];
                     })
                     .join("");
                 
-                // 每次解密 1/3 的字符长度，保证长句子也能较快显示完
-                iteration += Math.max(1, finalString.length / maxIterations); 
+                iteration += Math.max(1, Math.ceil(finalString.length / maxIterations)); 
 
                 if (iteration >= finalString.length) {
                     clearInterval(interval);
-                    element.innerText = finalString; // 确保最终一致
+                    element.innerText = finalString;
                     if (callback) callback();
                 }
             }, intervalDuration);
@@ -402,19 +407,16 @@
         }
 
         function scrollToBottom() {
-            // 让 active-line 永远可见
-            const terminal = document.getElementById('terminal-container');
-            // terminal.scrollTop = terminal.scrollHeight; // 如果容器本身滚动
-            
-            // 这里我们是让 output-log 滚动，或者让 active-line 处于视野内
-            const activeLine = document.getElementById('active-line-container');
-            activeLine.scrollIntoView({ behavior: "smooth", block: "end" });
+            outputLog.scrollTop = outputLog.scrollHeight;
         }
 
-        // 按钮事件
         micBtn.addEventListener('click', () => {
-            if (isRecording) recognition.stop();
-            else recognition.start();
+            if (!recognition) return;
+            if (isRecording) {
+                recognition.stop();
+            } else {
+                recognition.start();
+            }
         });
 
         clearBtn.addEventListener('click', () => {
